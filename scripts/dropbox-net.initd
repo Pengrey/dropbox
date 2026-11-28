@@ -1,0 +1,50 @@
+#!/sbin/openrc-run
+# Bring up loopback and DHCP on every ethernet-ish interface we can find.
+#
+# There is no ifupdown config here: the medium is booted on hardware we have
+# never seen, so grabbing a lease on whatever shows up is more useful than a
+# fixed interface name.
+
+description="DHCP on all network interfaces"
+
+depend() {
+	need localmount
+	before dropbox-tailscale
+	provide net
+}
+
+_interfaces() {
+	for _if in /sys/class/net/*; do
+		_if=${_if##*/}
+		case "${_if}" in
+			lo|tun*|tap*|tailscale*|docker*|veth*|br-*|bond*|\
+			dummy*|sit*|ip6*|gre*|erspan*|nlmon*) continue ;;
+		esac
+		# ARPHRD_ETHER only, keeps wwan/ppp/... out
+		[ "$(cat "/sys/class/net/${_if}/type" 2>/dev/null)" = 1 ] || continue
+		echo "${_if}"
+	done
+}
+
+start() {
+	ebegin "Bringing up loopback"
+	ip link set lo up
+	eend $?
+
+	for _if in $(_interfaces); do
+		ebegin "Requesting DHCP lease on ${_if}"
+		ip link set dev "${_if}" up
+		start-stop-daemon --start --quiet \
+			--exec /sbin/udhcpc -- \
+			-b -t 5 -T 3 -p "/run/udhcpc.${_if}.pid" -i "${_if}"
+		eend $?
+	done
+}
+
+stop() {
+	for _pid in /run/udhcpc.*.pid; do
+		[ -e "${_pid}" ] || continue
+		start-stop-daemon --stop --quiet --pidfile "${_pid}"
+	done
+	eend 0
+}

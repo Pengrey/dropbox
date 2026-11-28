@@ -1,0 +1,18 @@
+#!/sbin/openrc-run
+# Keeps the node enrolled and online (see the script for the retry logic).
+
+description="Join the tailnet and keep it up"
+
+command="/usr/local/sbin/dropbox-tailscale"
+command_background="yes"
+supervisor="supervise-daemon"
+respawn_delay=10
+respawn_max=0
+output_log="/var/log/dropbox-tailscale.log"
+error_log="/var/log/dropbox-tailscale.log"
+
+depend() {
+	need dropbox-net tailscale
+	after dropbox-net tailscale
+	provide tailnet
+}
